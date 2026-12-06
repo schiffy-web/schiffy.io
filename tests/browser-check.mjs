@@ -264,8 +264,35 @@ async function run() {
       return info;
     };
 
-    // 1) Half-swipe left & right continuous trackpad/compositor bounce at scrollY = 500
+    // 1) Initial lightbox open preloads adjacent full-res photos before any navigation + EXIF metadata UI
     const start = await openAt500();
+    await sleep(300);
+    const medOnOpen = [...new Set(requests.filter(u => u.includes("/medium-res/")))];
+    assert.ok(medOnOpen.length >= 3, `initial-preload: expected >= 3 medium-res preloaded on open (active + prev + next), got ${medOnOpen.length}: ${medOnOpen.join(", ")}`);
+    const metaAudit = await chrome.evalJs(`(() => {
+      const links = [...document.querySelectorAll(".gallery a")];
+      const withCamera = links.filter(a => a.dataset.camera).length;
+      const withDate = links.filter(a => a.dataset.date).length;
+      const withGps = links.filter(a => a.dataset.gps || a.dataset.lat || a.dataset.lon).length;
+      const toggle = document.querySelector(".meta-toggle");
+      const panel = document.querySelector(".meta");
+      const initialHidden = panel.hidden;
+      toggle.click();
+      const shownLines = [...panel.querySelectorAll(".meta-line")].map(el => el.textContent);
+      const shownHidden = panel.hidden;
+      toggle.click();
+      return { total: links.length, withCamera, withDate, withGps, initialHidden, shownHidden, shownLines, finalHidden: panel.hidden };
+    })()`);
+    assert.ok(metaAudit.withCamera >= 85, `metadata: expected >= 85 photos with camera EXIF, got ${metaAudit.withCamera}/${metaAudit.total}`);
+    assert.equal(metaAudit.withDate, metaAudit.total, `metadata: all ${metaAudit.total} photos have capture date`);
+    assert.equal(metaAudit.withGps, 0, "metadata: no GPS data exposed");
+    assert.equal(metaAudit.initialHidden, true, "metadata: panel starts hidden");
+    assert.equal(metaAudit.shownHidden, false, "metadata: toggle opens panel");
+    assert.ok(metaAudit.shownLines.length >= 1, `metadata: panel shows EXIF lines (${metaAudit.shownLines.join(" | ")})`);
+    assert.equal(metaAudit.finalHidden, true, "metadata: toggle closes panel");
+    console.log(`PASS initial-preload & metadata: ${medOnOpen.length} medium-res preloaded on open, ${metaAudit.withCamera}/${metaAudit.total} camera EXIF, details="${metaAudit.shownLines.join(" | ")}"`);
+
+    // 2) Half-swipe left & right continuous trackpad/compositor bounce at scrollY = 500
     for (const [label, xDistance] of [["half-swipe-left", -180], ["half-swipe-right", 180]]) {
       await startRec();
       await chrome.send("Input.synthesizeScrollGesture", {

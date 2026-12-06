@@ -1162,6 +1162,90 @@ test("mobile lockup recovery: dropped pointerup, ghost touch pointers, throwing 
   }
 });
 
+test("initial open preloads both adjacent slides and prewarms nearby low-res before any navigation", async () => {
+  const e = createSimulator({
+    w: 1200,
+    h: 800,
+    tileCount: 8,
+    unloadedTiles: i => i !== 0,
+  });
+  e.open(0);
+  // Flush microtasks so immediate-mode decode() promises settle without any prev/next navigation.
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+
+  // Adjacent preview slides (prev = 7, next = 1) and prewarm offsets (+2, -2, +3 => 2, 6, 3) use low-res, not tiny thumbs.
+  assert.ok(e.decodedUrls.includes("img/low-res/7.jpg"), "Initial open preloads previous slide low-res");
+  assert.ok(e.decodedUrls.includes("img/low-res/1.jpg"), "Initial open preloads next slide low-res");
+  assert.ok(e.decodedUrls.includes("img/low-res/2.jpg"), "Initial open prewarms +2 low-res");
+  assert.ok(e.decodedUrls.includes("img/low-res/6.jpg"), "Initial open prewarms -2 low-res");
+  assert.ok(e.decodedUrls.includes("img/low-res/3.jpg"), "Initial open prewarms +3 low-res");
+
+  // Both adjacent slides upgrade to full-res medium-res without ever navigating prev/next.
+  assert.ok(e.decodedUrls.includes("img/medium-res/0.jpg"), "Initial open upgrades active slide to full-res");
+  assert.ok(e.decodedUrls.includes("img/medium-res/1.jpg"), "Initial open preloads next slide full-res");
+  assert.ok(e.decodedUrls.includes("img/medium-res/7.jpg"), "Initial open preloads previous slide full-res");
+});
+
+test("photo metadata panel toggles via I key and button, updates on navigation, and stays zero-reflow", () => {
+  const e = createSimulator({
+    w: 1200,
+    h: 800,
+    tileCount: 3,
+    tileMeta: i => (i === 0
+      ? { camera: "Sony ILCE-7RM4", lens: "FE 55mm F1.8 ZA", focal: "55mm", aperture: "f/4", shutter: "1/1000s", iso: "ISO 125", date: "2020-12-25" }
+      : i === 1
+      ? { date: "2018-05-26" }
+      : null),
+  });
+
+  e.open(0);
+  e.advance(32);
+  assert.equal(e.metaToggle.hidden, false, "Metadata toggle visible when photo has metadata");
+  assert.equal(e.metaPanel.hidden, true, "Metadata panel starts collapsed");
+  assert.deepEqual(
+    e.metaPanel.children.map(c => c.textContent),
+    ["Sony ILCE-7RM4 · FE 55mm F1.8 ZA", "55mm · f/4 · 1/1000s · ISO 125", "2020-12-25"]
+  );
+
+  // Toggle open via keyboard 'i'
+  e.dialog.dispatch("keydown", { key: "i" });
+  assert.equal(e.metaPanel.hidden, false);
+  assert.equal(e.metaToggle.getAttribute("aria-expanded"), "true");
+
+  // Navigate to photo 1 (date-only metadata)
+  e.dialog.dispatch("keydown", { key: "ArrowRight" });
+  e.advance(32);
+  assert.equal(e.metaPanel.hidden, false);
+  assert.deepEqual(e.metaPanel.children.map(c => c.textContent), ["2018-05-26"]);
+
+  // Navigate to photo 2 (no metadata) -> button and panel hide
+  e.dialog.dispatch("keydown", { key: "ArrowRight" });
+  e.advance(32);
+  assert.equal(e.metaToggle.hidden, true);
+  assert.equal(e.metaPanel.hidden, true);
+
+  // Back to photo 0 -> button and panel restore, button click closes panel
+  e.dialog.dispatch("keydown", { key: "ArrowRight" });
+  e.advance(32);
+  assert.equal(e.metaToggle.hidden, false);
+  assert.equal(e.metaPanel.hidden, false);
+  e.metaToggle.dispatch("click");
+  assert.equal(e.metaPanel.hidden, true);
+  assert.equal(e.metaToggle.getAttribute("aria-expanded"), "false");
+
+  // Hot-path horizontal swipe with metadata present triggers zero reflows
+  const startL = e.track.scrollLeft;
+  const hot = e.measureHotPath(() => {
+    for (let i = 1; i <= 50; i++) {
+      e.track.scrollLeft = startL + i * 4;
+      e.track.dispatch("scroll");
+    }
+  });
+  assert.equal(hot.forcedReflows, 0);
+  assert.equal(hot.layoutReads, 0);
+  assert.equal(hot.layoutWrites, 0);
+});
+
 if (process.argv.includes("--bench")) {
   const e = createSimulator();
   e.open(0);

@@ -27,6 +27,8 @@ export function createSimulator({
   threadedCompositor = true,
   tileDims = null,
   tileRects = null,
+  tileMeta = null,
+  unloadedTiles = null,
 } = {}) {
   let now = 1000, rafId = 1, timerId = 1, selectedIdx = -1;
   let counting = false, layoutDirty = false;
@@ -185,6 +187,8 @@ export function createSimulator({
         if (sel === "img") return mapImg;
         if (sel === "span") return bounds;
         if (sel === "#notice") return notice;
+        if (sel === ".meta-toggle") return metaToggle;
+        if (sel === ".meta") return metaPanel;
         if (sel === ".frame.current") return frames.find(f => f.classList.contains("current")) || null;
         return null;
       },
@@ -217,12 +221,15 @@ export function createSimulator({
   stage._rect = viewport._rect = { left: 0, top: 0, right: w, bottom: h, width: w, height: h };
   const frames = [mk("div", ["frame"]), mk("div", ["frame"]), mk("div", ["frame"])];
   const map = mk("div", ["minimap"]), mapImg = mk("img"), bounds = mk("span"), notice = mk("p");
+  const metaToggle = mk("button", ["meta-toggle"]), metaPanel = mk("aside", ["meta"]);
+  metaToggle.hidden = true;
+  metaPanel.hidden = true;
   map._rect = { left: w - 156, top: h - 108, right: w - 12, bottom: h - 12, width: 144, height: 96 };
   bounds._rect = { left: w - 100, top: h - 70, right: w - 60, bottom: h - 40, width: 40, height: 30 };
   track.append(trackSpace);
   trackSpace.append(viewport);
   viewport.append(...frames, map);
-  dialog.append(stage, notice);
+  dialog.append(stage, metaToggle, metaPanel, notice);
   body.append(dialog);
 
   const tiles = Array.from({ length: tileCount }, (_, i) => {
@@ -235,8 +242,15 @@ export function createSimulator({
       ? tileRects(i, tw, th)
       : { left: 8 + col * 240, top: 88 + row * 180, width: rw, height: rh, right: 8 + col * 240 + rw, bottom: 88 + row * 180 + rh };
     const img = mk("img");
-    img.src = `img/low-res/${i}.jpg`;
+    const unloaded = unloadedTiles ? unloadedTiles(i) : false;
+    img.dataset.thumb = `img/thumbnail/${i}.jpg`;
+    img.dataset.src = `img/low-res/${i}.jpg`;
+    img.src = unloaded ? "" : `img/low-res/${i}.jpg`;
     img.currentSrc = img.src;
+    if (tileMeta) {
+      const m = tileMeta(i);
+      if (m) Object.assign(a.dataset, m);
+    }
     img.alt = `Photo ${i}`;
     img.setAttribute("width", String(tw));
     img.setAttribute("height", String(th));
@@ -711,7 +725,7 @@ export function createSimulator({
   }
 
   return {
-    docEl, head, body, dialog, stage, track, trackSpace, viewport, frames, map, bounds, notice, tiles,
+    docEl, head, body, dialog, stage, track, trackSpace, viewport, frames, map, bounds, notice, metaToggle, metaPanel, tiles,
     closeEvents, decodedUrls, pendingDecodes, trace, lightbox, win: winObj,
     get lastFocusedTile() { return lastFocusedTile; },
     open: i => openCb(i), currentFrame, stepFrame, advance, wheelTick, releaseTrackpad, pointerEvent,

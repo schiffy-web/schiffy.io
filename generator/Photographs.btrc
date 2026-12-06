@@ -1,22 +1,222 @@
 import Library.System.FileSystem;
 import Library.Media.Image.JPEG;
 
-class Photographs {
-    class Vector<string> names(string path) {
-        var directory = Directory(path);
-        var entries = directory.entries();
-        if (directory.failed()) { throw f"Could not list {path}"; }
-        Vector<string> names = [];
-        for name in entries {
-            var lower = name.toLower();
-            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { names.push(name); }
-        }
-        names.sort();
-        return names;
-    }
+class PhotoMetadata {
+	public string camera = "";
+	public string lens = "";
+	public string focalLength = "";
+	public string aperture = "";
+	public string shutter = "";
+	public string iso = "";
+	public string date = "";
+}
 
-    class JPEGHeader header(string path) {
-        try { return JPEGHeader.inspect(FileSystem.readBytes(path)); }
-        catch (string error) { throw f"{path}: {error}"; }
-    }
+class PhotoInfo {
+	public JPEGHeader header;
+	public PhotoMetadata metadata;
+
+	public PhotoInfo(JPEGHeader header, PhotoMetadata metadata) {
+		self.header = header;
+		self.metadata = metadata;
+	}
+}
+
+class Photographs {
+	class Vector<string> names(string path) {
+		var directory = Directory(path);
+		var entries = directory.entries();
+		if (directory.failed()) { throw f"Could not list {path}"; }
+		Vector<string> names = [];
+		for name in entries {
+			var lower = name.toLower();
+			if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { names.push(name); }
+		}
+		names.sort();
+		return names;
+	}
+
+	class JPEGHeader header(string path) {
+		try { return JPEGHeader.inspect(FileSystem.readBytes(path)); }
+		catch (string error) { throw f"{path}: {error}"; }
+	}
+
+	class PhotoInfo inspect(string path) {
+		try {
+			var bytes = FileSystem.readBytes(path);
+			return PhotoInfo(JPEGHeader.inspect(bytes), Photographs.exifMetadata(bytes));
+		} catch (string error) {
+			throw f"{path}: {error}";
+		}
+	}
+
+	private class int readU16(Bytes bytes, int offset, bool little) {
+		return little ? bytes.readU16LE(offset) : bytes.readU16BE(offset);
+	}
+
+	private class unsigned int readU32(Bytes bytes, int offset, bool little) {
+		return little ? bytes.readU32LE(offset) : bytes.readU32BE(offset);
+	}
+
+	private class string readAscii(Bytes bytes, int base, int end, int entry, unsigned int count, bool little) {
+		if (count == 0u || count > 256u) { return ""; }
+		int length = (int)count;
+		int start = entry + 8;
+		if (length > 4) {
+			unsigned int offset = Photographs.readU32(bytes, entry + 8, little);
+			if (offset > (unsigned int)(end - base) || (unsigned int)length > (unsigned int)(end - base) - offset) { return ""; }
+			start = base + (int)offset;
+		} else if (start + length > end) {
+			return "";
+		}
+		return bytes.slice(start, start + length).toString().trim();
+	}
+
+	private class string formatDecimal(unsigned int num, unsigned int den) {
+		if (den == 0u) { return ""; }
+		unsigned long long scaled = ((unsigned long long)num * 10ULL + (unsigned long long)den / 2ULL) / (unsigned long long)den;
+		unsigned long long whole = scaled / 10ULL;
+		unsigned long long frac = scaled % 10ULL;
+		if (frac == 0ULL) { return f"{whole}"; }
+		return f"{whole}.{frac}";
+	}
+
+	private class string formatShutter(unsigned int num, unsigned int den) {
+		if (num == 0u || den == 0u) { return ""; }
+		if (num < den) {
+			unsigned long long denom = ((unsigned long long)den + (unsigned long long)num / 2ULL) / (unsigned long long)num;
+			if (denom > 1ULL) { return f"1/{denom}s"; }
+		}
+		return f"{Photographs.formatDecimal(num, den)}s";
+	}
+
+	private class string normalizeBrand(string text) {
+		var trimmed = text.trim();
+		if (trimmed.isEmpty()) { return ""; }
+		var upper = trimmed.toUpper();
+		if (upper.endsWith(" CORPORATION")) {
+			trimmed = trimmed.substring(0, trimmed.length - 12).trim();
+			upper = trimmed.toUpper();
+		}
+		if (upper == "NIKON") { return "Nikon"; }
+		if (upper == "SONY") { return "Sony"; }
+		if (upper == "CANON") { return "Canon"; }
+		if (upper == "FUJIFILM") { return "Fujifilm"; }
+		if (upper == "LEICA") { return "Leica"; }
+		if (upper == "APPLE") { return "Apple"; }
+		return trimmed;
+	}
+
+	private class string formatCamera(string make, string model) {
+		var cleanMake = Photographs.normalizeBrand(make);
+		var cleanModel = model.trim();
+		if (cleanModel.isEmpty()) { return cleanMake; }
+		if (cleanModel.toUpper().startsWith("NIKON ")) {
+			cleanModel = f"Nikon {cleanModel.substring(6, cleanModel.length - 6)}";
+		} else if (cleanModel.toUpper().startsWith("SONY ")) {
+			cleanModel = f"Sony {cleanModel.substring(5, cleanModel.length - 5)}";
+		}
+		if (cleanMake.isEmpty()) { return cleanModel; }
+		if (cleanModel.toLower().startsWith(cleanMake.toLower())) { return cleanModel; }
+		return f"{cleanMake} {cleanModel}";
+	}
+
+	private class string formatDate(string raw) {
+		if (raw.length < 10) { return ""; }
+		var day = raw.substring(0, 10);
+		if (day.charAt(4) == ':' && day.charAt(7) == ':') {
+			return f"{day.substring(0, 4)}-{day.substring(5, 2)}-{day.substring(8, 2)}";
+		}
+		return "";
+	}
+
+	private class void parseExifApp1(Bytes bytes, int start, int end, PhotoMetadata meta) {
+		if (end - start < 14 || bytes.readU32BE(start) != 0x45786966u || bytes.readU16BE(start + 4) != 0) { return; }
+		int base = start + 6;
+		bool little = bytes.readU32BE(base) == 0x49492a00u;
+		if (!little && bytes.readU32BE(base) != 0x4d4d002au) { return; }
+		unsigned int ifd0Off = Photographs.readU32(bytes, base + 4, little);
+		if (ifd0Off > (unsigned int)(end - base - 2)) { return; }
+
+		string make = "";
+		string model = "";
+		string dateFallback = "";
+		unsigned int exifOff = 0u;
+
+		int dir = base + (int)ifd0Off;
+		int count = Photographs.readU16(bytes, dir, little);
+		int entry = dir + 2;
+		for (int i = 0; i < count && end - entry >= 12; i++) {
+			int tag = Photographs.readU16(bytes, entry, little);
+			int type = Photographs.readU16(bytes, entry + 2, little);
+			unsigned int n = Photographs.readU32(bytes, entry + 4, little);
+			if (tag == 0x010f && type == 2) { make = Photographs.readAscii(bytes, base, end, entry, n, little); }
+			else if (tag == 0x0110 && type == 2) { model = Photographs.readAscii(bytes, base, end, entry, n, little); }
+			else if (tag == 0x0132 && type == 2) { dateFallback = Photographs.readAscii(bytes, base, end, entry, n, little); }
+			else if (tag == 0x8769 && type == 4 && n == 1u) { exifOff = Photographs.readU32(bytes, entry + 8, little); }
+			entry += 12;
+		}
+
+		meta.camera = Photographs.formatCamera(make, model);
+		string dateOriginal = "";
+
+		if (exifOff > 0u && exifOff <= (unsigned int)(end - base - 2)) {
+			int edir = base + (int)exifOff;
+			int ecount = Photographs.readU16(bytes, edir, little);
+			int eentry = edir + 2;
+			for (int i = 0; i < ecount && end - eentry >= 12; i++) {
+				int tag = Photographs.readU16(bytes, eentry, little);
+				int type = Photographs.readU16(bytes, eentry + 2, little);
+				unsigned int n = Photographs.readU32(bytes, eentry + 4, little);
+				if (tag == 0x9003 && type == 2) {
+					dateOriginal = Photographs.readAscii(bytes, base, end, eentry, n, little);
+				} else if (tag == 0xa434 && type == 2) {
+					meta.lens = Photographs.readAscii(bytes, base, end, eentry, n, little);
+				} else if (tag == 0x8827 && type == 3 && n >= 1u) {
+					int iso = Photographs.readU16(bytes, eentry + 8, little);
+					if (iso > 0) { meta.iso = f"ISO {iso}"; }
+				} else if (type == 5 && n == 1u && (tag == 0x829a || tag == 0x829d || tag == 0x920a)) {
+					unsigned int roff = Photographs.readU32(bytes, eentry + 8, little);
+					if (roff <= (unsigned int)(end - base - 8)) {
+						int pos = base + (int)roff;
+						unsigned int num = Photographs.readU32(bytes, pos, little);
+						unsigned int den = Photographs.readU32(bytes, pos + 4, little);
+						if (tag == 0x829a) {
+							meta.shutter = Photographs.formatShutter(num, den);
+						} else if (tag == 0x829d) {
+							var fstop = Photographs.formatDecimal(num, den);
+							if (!fstop.isEmpty()) { meta.aperture = f"f/{fstop}"; }
+						} else if (tag == 0x920a) {
+							var mm = Photographs.formatDecimal(num, den);
+							if (!mm.isEmpty()) { meta.focalLength = f"{mm}mm"; }
+						}
+					}
+				}
+				eentry += 12;
+			}
+		}
+
+		var chosenDate = !dateOriginal.isEmpty() ? dateOriginal : dateFallback;
+		meta.date = Photographs.formatDate(chosenDate);
+	}
+
+	class PhotoMetadata exifMetadata(Bytes bytes) {
+		var meta = PhotoMetadata();
+		if (bytes == null || bytes.length < 2 || bytes.readU16BE(0) != 0xffd8) { return meta; }
+		int cursor = 2;
+		while (cursor < bytes.length && bytes.get(cursor) == 255) {
+			while (cursor < bytes.length && bytes.get(cursor) == 255) { cursor++; }
+			if (bytes.length - cursor < 3) { break; }
+			int marker = bytes.get(cursor);
+			cursor++;
+			if (marker == 0xda || marker == 0xd9) { break; }
+			int size = bytes.readU16BE(cursor);
+			if (size < 2 || size > bytes.length - cursor) { break; }
+			if (marker == 0xe1 && size >= 16 && bytes.readU32BE(cursor + 2) == 0x45786966u) {
+				Photographs.parseExifApp1(bytes, cursor + 2, cursor + size, meta);
+				break;
+			}
+			cursor += size;
+		}
+		return meta;
+	}
 }

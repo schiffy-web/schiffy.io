@@ -3,36 +3,48 @@ import Library.System.FileSystem;
 import Library.Net.HTTP.HTTPUrl;
 import ./Photographs.btrc;
 
+string escapeAttr(string value) {
+	return value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;");
+}
+
+string dataAttr(string name, string value) {
+	if (value.isEmpty()) { return ""; }
+	return f" data-{name}=\"{escapeAttr(value)}\"";
+}
+
 void render(string root, string templatePath) {
-    var template = FileSystem.readText(templatePath);
-    var marker = "<!-- photos -->";
-    if (!template.contains(marker)) { throw f"Missing photo insertion point in {templatePath}"; }
-    var photos = "img/photography";
-    var directory = f"{root}/{photos}/medium-res";
-    Vector<string> tiles = [];
-    for name in Photographs.names(directory) {
-        var size = Photographs.header(f"{directory}/{name}");
-        var url = HTTPUrl.encode(name);
-        var full = f"{photos}/medium-res/{url}";
-        var preview = FileSystem.isFile(f"{root}/{photos}/low-res/{name}") ? f"{photos}/low-res/{url}" : full;
-        var thumb = FileSystem.isFile(f"{root}/{photos}/thumbnail/{name}") ? f"{photos}/thumbnail/{url}" : preview;
-        var upgrade = preview != thumb ? f" data-src=\"{preview}\"" : "";
-        var number = tiles.length + 1;
-        var image = f"<img data-thumb=\"{thumb}\"{upgrade} width=\"{size.width}\" height=\"{size.height}\" alt=\"Photograph {number}\" decoding=\"async\">";
-        tiles.push(f"    <a href=\"{full}\" style=\"--w:{size.width};--h:{size.height}\">{image}</a>");
-    }
-    var html = template.replace(marker, tiles.join("\n"));
-    if (!FileSystem.writeAtomicBytes(f"{root}/index.html", Bytes.fromString(html))) { throw f"Could not write {root}/index.html"; }
+	var template = FileSystem.readText(templatePath);
+	var marker = "<!-- photos -->";
+	if (!template.contains(marker)) { throw f"Missing photo insertion point in {templatePath}"; }
+	var photos = "img/photography";
+	var directory = f"{root}/{photos}/medium-res";
+	Vector<string> tiles = [];
+	for name in Photographs.names(directory) {
+		var info = Photographs.inspect(f"{directory}/{name}");
+		var size = info.header;
+		var meta = info.metadata;
+		var url = HTTPUrl.encode(name);
+		var full = f"{photos}/medium-res/{url}";
+		var preview = FileSystem.isFile(f"{root}/{photos}/low-res/{name}") ? f"{photos}/low-res/{url}" : full;
+		var thumb = FileSystem.isFile(f"{root}/{photos}/thumbnail/{name}") ? f"{photos}/thumbnail/{url}" : preview;
+		var upgrade = preview != thumb ? f" data-src=\"{preview}\"" : "";
+		var attrs = dataAttr("camera", meta.camera) + dataAttr("lens", meta.lens) + dataAttr("focal", meta.focalLength) + dataAttr("aperture", meta.aperture) + dataAttr("shutter", meta.shutter) + dataAttr("iso", meta.iso) + dataAttr("date", meta.date);
+		var number = tiles.length + 1;
+		var image = f"<img data-thumb=\"{thumb}\"{upgrade} width=\"{size.width}\" height=\"{size.height}\" alt=\"Photograph {number}\" decoding=\"async\">";
+		tiles.push(f"    <a href=\"{full}\" style=\"--w:{size.width};--h:{size.height}\"{attrs}>{image}</a>");
+	}
+	var html = template.replace(marker, tiles.join("\n"));
+	if (!FileSystem.writeAtomicBytes(f"{root}/index.html", Bytes.fromString(html))) { throw f"Could not write {root}/index.html"; }
 }
 
 int main(Vector<string> args) {
-    try {
-        if (args.isEmpty()) { render("docs", "gallery.html"); }
-        else if (args.length == 2) { render(args.get(0), args.get(1)); }
-        else { throw "Usage: gallery [site-directory template]"; }
-        return 0;
-    } catch (string error) {
-        Console.error(error);
-        return 1;
-    }
+	try {
+		if (args.isEmpty()) { render("docs", "gallery.html"); }
+		else if (args.length == 2) { render(args.get(0), args.get(1)); }
+		else { throw "Usage: gallery [site-directory template]"; }
+		return 0;
+	} catch (string error) {
+		Console.error(error);
+		return 1;
+	}
 }

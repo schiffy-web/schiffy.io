@@ -6,7 +6,7 @@ Run `nix run` to regenerate the checked-in page. `nix build` writes a deployable
 
 ## Adding photos
 
-Put JPEGs in `docs/img/photography/medium-res/` and run `nix run`. Filenames become photo URLs. The generator reads the dimensions and accounts for EXIF rotation. It keeps the original files intact.
+Put JPEGs in `docs/img/photography/medium-res/` and run `nix run`. Filenames become photo URLs. The generator reads dimensions, EXIF orientation, and camera/exposure metadata (camera, lens, focal length, aperture, shutter speed, ISO, and capture date, excluding GPS tags) into the gallery markup while keeping the original files intact.
 
 To make smaller gallery images, run `nix run .#previews` before regenerating. BTRC decodes each changed original once, applies its EXIF orientation, and writes a thumbnail within 240 × 240 and a larger preview within 1280 × 960. It preserves embedded RGB color profiles and skips up-to-date files. A photo with no previews uses its original. Include the photos and regenerated page when publishing.
 

@@ -91,5 +91,41 @@ dialog::backdrop { background: transparent; overflow: hidden; overscroll-behavio
   box-shadow: 0 0 0 250px #0008;
   pointer-events: none;
 }
+.meta-toggle {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 50%;
+  background: rgb(20 20 20 / 78%);
+  color: #ddd;
+  font: italic 600 14px/1 Georgia, serif;
+  cursor: pointer;
+  opacity: .58;
+  transition: opacity .15s ease, background .15s ease;
+}
+.meta-toggle:hover, .meta-toggle:focus-visible, .meta-toggle[aria-expanded="true"] {
+  opacity: 1;
+  background: rgb(28 28 28 / 88%);
+}
+.meta-toggle:focus-visible { outline: 2px solid #7ab8ff; outline-offset: 2px; }
+.meta {
+  position: absolute;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 38px);
+  left: max(12px, env(safe-area-inset-left));
+  max-width: min(24rem, calc(100vw - 24px));
+  padding: 10px 13px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 8px;
+  background: rgb(18 18 18 / 88%);
+  color: #e8e8e8;
+  font: 13px/1.45 system-ui, sans-serif;
+  pointer-events: auto;
+}
+.meta .meta-line { margin: 0; }
+.meta .meta-line + .meta-line { margin-top: 2px; color: #bdbdbd; }
+.meta-toggle[hidden], .meta[hidden] { display: none; }
 #notice { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); margin: 0; background: #191919; }
 #notice:not(:empty) { padding: 6px 10px; }

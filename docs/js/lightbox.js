@@ -31,6 +31,8 @@ const lightbox = (() => {
   const mapImg = map.querySelector("img");
   const bounds = map.querySelector("span");
   const notice = dialog.querySelector("#notice");
+  const metaToggle = dialog.querySelector(".meta-toggle");
+  const metaPanel = dialog.querySelector(".meta");
 
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const hasScrollEnd = "onscrollend" in window;
@@ -38,7 +40,7 @@ const lightbox = (() => {
   const fitted = { zoom: 1, x: 0, y: 0, page: 0, pull: 0 };
   const view = { ...fitted };
   const stageBox = { left: 0, top: 0, w: 0, h: 0, cursor: null, minScale: .15 };
-  const cache = { synced: -1, layoutKey: "", shade: null, zoomed: null, mapHidden: null };
+  const cache = { synced: -1, layoutKey: "", shade: null, zoomed: null, mapHidden: null, metaToggleHidden: null, metaPanelHidden: null };
   const input = {
     pointers: new Map(), seen: new Map(), gesture: null, lastTap: null, pinch: null,
     pinchTimer: 0, scrollTimer: 0, ghostTimer: 0, wheelPinching: false, lastPinch: 0,
@@ -49,7 +51,7 @@ const lightbox = (() => {
   const warmed = new Set();
   const anims = [0, 0]; // [0] = main tween, [1] = horizontal page glide
 
-  let state = "closed", lastEdge = null, index = 0, pending = null, upgradeTimer = 0;
+  let state = "closed", lastEdge = null, index = 0, pending = null, upgradeTimer = 0, metaOpen = false, hasMeta = false;
   const isOpen = () => state !== "closed" && state !== "closing";
   const stopAnim = (slot = 0) => { cancelAnimationFrame(anims[slot]); anims[slot] = 0; };
   const stopAll = () => { stopAnim(0); stopAnim(1); };
@@ -99,7 +101,7 @@ const lightbox = (() => {
 
   const wrap = pos => ((pos % photoGrid.tiles.length) + photoGrid.tiles.length) % photoGrid.tiles.length;
   const tile = (offset = 0) => photoGrid.tiles[wrap(index + offset)];
-  const previewUrl = img => img.currentSrc || img.src || img.dataset?.thumb || img.dataset?.src || "";
+  const previewUrl = img => img.currentSrc || img.src || img.dataset?.src || img.dataset?.thumb || "";
   const makeImg = (src, alt = "", decoding = "sync") => Object.assign(new Image(), { alt, draggable: false, decoding, src });
   const pullDistance = (h = stageBox.h) => Math.max(1, Math.round(h * .65));
   const minScale = () => (cache.synced !== index && syncGrid(), stageBox.minScale);
@@ -147,6 +149,36 @@ const lightbox = (() => {
       x: clamp(event.clientX - stageBox.left, 0, stageBox.w),
       y: clamp(event.clientY - stageBox.top, 0, stageBox.h),
     };
+  }
+
+  function syncMetaVisibility(forceHidden = false) {
+    const uiHidden = forceHidden || !hasMeta || state === "closing";
+    if (metaToggle && uiHidden !== cache.metaToggleHidden) {
+      cache.metaToggleHidden = uiHidden;
+      metaToggle.hidden = uiHidden;
+    }
+    const panelHidden = uiHidden || !metaOpen;
+    if (metaPanel && panelHidden !== cache.metaPanelHidden) {
+      cache.metaPanelHidden = panelHidden;
+      metaPanel.hidden = panelHidden;
+      if (metaToggle) metaToggle.setAttribute("aria-expanded", String(!panelHidden));
+    }
+  }
+
+  function renderMeta(link) {
+    const d = link?.dataset || {};
+    const gear = [d.camera, d.lens].filter(Boolean).join(" · ");
+    const exposure = [d.focal, d.aperture, d.shutter, d.iso].filter(Boolean).join(" · ");
+    const lines = [gear, exposure, d.date || ""].filter(Boolean);
+    hasMeta = lines.length > 0;
+    if (metaPanel) {
+      metaPanel.replaceChildren(...lines.map(text => {
+        const line = mk("p", "meta-line");
+        line.textContent = text;
+        return line;
+      }));
+    }
+    syncMetaVisibility();
   }
 
   function renderSlide(slide, width, height, tx, ty, scale = 1, opacity = 1) {
@@ -203,6 +235,7 @@ const lightbox = (() => {
     }
     const zoomed = zoom > 1;
     if (zoomed !== cache.zoomed) { cache.zoomed = zoomed; stage.classList.toggle("zoomed", zoomed); }
+    syncMetaVisibility(pull > 0 || state === "closing");
     telemetry.scale = effectiveScale;
     telemetry.page = page;
   }
@@ -364,6 +397,7 @@ const lightbox = (() => {
     map.style.setProperty("--ratio", active.ratio);
     mapImg.src = active.full ? (pending = null, link.href) : (active.element.lastElementChild?.src || previewUrl(thumb));
     notice.textContent = "";
+    renderMeta(link);
     if (!opening && thumb) {
       if (!thumb.src && thumb.dataset?.thumb) thumb.src = thumb.dataset.thumb;
       thumb.loading = "eager"; thumb.decoding = "sync"; thumb.decode?.().catch(() => {});
@@ -431,6 +465,7 @@ const lightbox = (() => {
     }
     const startShade = cache.shade ?? 1;
     map.hidden = cache.mapHidden = true;
+    syncMetaVisibility(true);
     slides[0].element.hidden = slides[2].element.hidden = true;
     const baseW = active.w || from.width, baseH = active.h || from.height;
     const duration = scaleMs((from.width / (geometry(1).width || baseW)) / DISMISS_SCALE, DISMISS_MS);
@@ -466,7 +501,10 @@ const lightbox = (() => {
     pending = input.trackMeta = input.axis = null;
     input.scrolled = false; input.lastWheel = input.ignoreSnapUntil = 0;
     Object.assign(stageBox, { w: 0, h: 0, cursor: null, minScale: .15 });
-    Object.assign(cache, { synced: -1, layoutKey: "", shade: null, zoomed: null, mapHidden: null });
+    Object.assign(cache, { synced: -1, layoutKey: "", shade: null, zoomed: null, mapHidden: null, metaToggleHidden: null, metaPanelHidden: null });
+    hasMeta = false;
+    if (metaToggle) { metaToggle.hidden = true; metaToggle.setAttribute("aria-expanded", "false"); }
+    if (metaPanel) { metaPanel.hidden = true; metaPanel.replaceChildren(); }
     telemetry.scale = 1; telemetry.page = 0;
     for (const s of slides) {
       Object.assign(s, { index: -1, full: false, clipped: false, loading: -1, w: 0, h: 0, tx: NaN, ty: NaN, scale: NaN, opacity: 1 });
@@ -1032,6 +1070,11 @@ const lightbox = (() => {
   // --- Dialog, keyboard & resize bindings ---
 
   photoGrid.onOpen(position => transition("open", { position }));
+  metaToggle?.addEventListener("click", () => {
+    if (!isOpen() || !hasMeta) return;
+    metaOpen = !metaOpen;
+    syncMetaVisibility();
+  });
   stage.ondblclick = event => {
     const g = input.gesture;
     if (isOpen() && !input.pointers.size && g?.tap && !g.onMap && !g.doubleTapped && (!g.backdrop || view.zoom > 1)) {
@@ -1057,6 +1100,7 @@ const lightbox = (() => {
         case "+": case "=": zoomTo(view.zoom * 1.5); break;
         case "-": zoomTo(view.zoom / 1.5); break;
         case "0": transition("fit", { animate: true }); break;
+        case "i": case "I": if (!hasMeta) return; metaOpen = !metaOpen; syncMetaVisibility(); break;
         default: return;
       }
     }
