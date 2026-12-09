@@ -1,21 +1,46 @@
 # schiffy.io
 
-A photography portfolio built with BTRC. GitHub Pages serves the HTML, CSS, JavaScript, font, and photos from `docs/`. Open `docs/index.html` directly to browse offline.
+A static photography portfolio for [schiffy.io](https://schiffy.io) whose HTML and JPEG preview generators are written in BTRC and built with Nix.
 
-Run `nix run` to regenerate the checked-in page. `nix build` writes a deployable copy to `result/`. For repeated edits, enter `nix develop` and run `gallery` after changing the template or photo collection.
+GitHub Pages serves the checked-in site directly from `docs/`, and `docs/index.html` opens directly in a browser for offline viewing. The BTRC site generator reads JPEG dimensions, EXIF orientation, and camera/exposure metadata (camera, lens, focal length, aperture, shutter speed, ISO, and capture date, stripping GPS tags) into the gallery markup without modifying original files. An incremental preview tool decodes each changed JPEG once, applies EXIF orientation, preserves embedded RGB color profiles, and writes 240x240 thumbnails and 1280x960 previews.
+
+## Build and workflow
+
+```sh
+nix run             # regenerate docs/index.html from gallery.html and docs/img/photography/medium-res/
+nix run .#previews  # generate missing or stale thumbnails (240x240) and previews (1280x960)
+nix build           # write a deployable copy of docs/ to result/
+nix flake check     # verify checked-in docs/index.html matches the generated build
+nix develop         # enter a shell with gallery and btrcpy on PATH
+```
 
 ## Adding photos
 
-Put JPEGs in `docs/img/photography/medium-res/` and run `nix run`. Filenames become photo URLs. The generator reads dimensions, EXIF orientation, and camera/exposure metadata (camera, lens, focal length, aperture, shutter speed, ISO, and capture date, excluding GPS tags) into the gallery markup while keeping the original files intact.
+1. Place JPEGs in `docs/img/photography/medium-res/` (filenames become photo URLs).
+2. Run `nix run .#previews` to generate thumbnails and previews (optional; photos without previews fall back to their original).
+3. Run `nix run` to regenerate `docs/index.html`, then commit the photos and updated page.
 
-To make smaller gallery images, run `nix run .#previews` before regenerating. BTRC decodes each changed original once, applies its EXIF orientation, and writes a thumbnail within 240 × 240 and a larger preview within 1280 × 960. It preserves embedded RGB color profiles and skips up-to-date files. A photo with no previews uses its original. Include the photos and regenerated page when publishing.
+## Gallery and lightbox
 
-## Gallery controls
+`docs/js/grid.js` shuffles photos once per visit into justified rows with progressive thumbnail-to-preview loading. `docs/js/lightbox.js` handles viewing and gestures with zero runtime dependencies:
 
-The gallery shuffles once per visit. Photos wrap from left to right in justified rows. The arrow keys follow that order and wrap at either end.
+- Touch and trackpad: drag left/right or swipe with two fingers to browse (panning first when zoomed), pinch or hold Ctrl/Command while scrolling to zoom, double-tap or double-click to toggle zoom, pull down past the top edge or pinch smaller than fit to close, and drag the minimap to pan.
+- Keyboard: `ArrowLeft` and `ArrowRight` browse at fit (all four arrow keys pan when zoomed), `+`/`=` and `-` zoom, `0` fits, `i` toggles EXIF photo details, and `Escape` closes.
 
-Drag left or right, or drag with two fingers on a trackpad, to browse. A zoomed photo pans first, then reveals its neighbor at the edge. Pinch with two or more fingers, pinch on a trackpad, or hold Ctrl or Command while scrolling to zoom. Double-tap or double-click to fit. The minimap shows the visible area and lets you move it.
+## Layout
 
-Pull down past the top edge or pinch smaller than fit to return to the current photo in the grid. On a keyboard, use `+` and `-` to zoom, Shift with an arrow key to pan, `0` to fit, and Escape to close.
+```text
+generator/    BTRC sources (Gallery.btrc, Photographs.btrc, Previews.btrc)
+gallery.html  HTML page template with the <!-- photos --> insertion marker
+docs/         Published static site (index.html, css/, js/, fonts/, img/)
+tests/        Node.js lightbox unit, fuzz, permutation, and browser checks
+```
 
-Append `?debug` to the URL (or call `lightbox.debug()` in DevTools) to load the modular state-graph debugger (`docs/js/lightbox-debug.js`) and tune gesture parameters live. Run `node --test tests/lightbox.test.mjs` for unit tests and `node tests/lightbox.test.mjs --bench` for hot-path benchmarks.
+## Platforms and tests
+
+The Nix flake builds on `aarch64-darwin`, `x86_64-darwin`, `aarch64-linux`, and `x86_64-linux`. The static site runs in modern browsers, and lightbox tests require Node.js:
+
+```sh
+node --test tests/lightbox.test.mjs   # lightbox state-machine and gesture unit tests
+node tests/lightbox.test.mjs --bench  # hot-path benchmarks
+```
