@@ -1,6 +1,6 @@
 # schiffy.io
 
-A static photography portfolio for [schiffy.io](https://schiffy.io) whose HTML and JPEG preview generators are written in BTRC and built with Nix.
+A static photography portfolio for [schiffy.io](https://schiffy.io), at [github.com/schiffy-web/schiffy.io](https://github.com/schiffy-web/schiffy.io), whose HTML and JPEG preview generators are written in BTRC and built with Nix.
 
 GitHub Pages serves the checked-in site directly from `docs/`, and `docs/index.html` opens directly in a browser for offline viewing. The BTRC site generator reads JPEG dimensions, EXIF orientation, and camera/exposure metadata (camera, lens, focal length, aperture, shutter speed, ISO, and capture date, stripping GPS tags) into the gallery markup without modifying original files. An incremental preview tool decodes each changed JPEG once, applies EXIF orientation, preserves embedded RGB color profiles, and writes 240x240 thumbnails and 1280x960 previews.
 

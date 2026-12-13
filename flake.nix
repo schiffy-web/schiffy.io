@@ -1,7 +1,7 @@
 {
   description = "schiffy.io photography portfolio";
 
-  inputs.btrc.url = "github:schiffy91/btrc";
+  inputs.btrc.url = "github:btr-apps/btrc";
   inputs.nixpkgs.follows = "btrc/nixpkgs";
 
   outputs = { self, btrc, nixpkgs }:
