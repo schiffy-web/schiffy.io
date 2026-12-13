@@ -5,15 +5,15 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796257808,
-        "narHash": "sha256-ZQYF3yVDP9gMlurad2YQ3KTCwKpt24IbQ550mtJd73Q=",
-        "owner": "schiffy91",
+        "lastModified": 1797149447,
+        "narHash": "sha256-SkeiNqYdbrEpz9X7Emv4S34753uV0diG2vcgU3JPnxY=",
+        "owner": "btr-apps",
         "repo": "btrc",
-        "rev": "249fa078ad28b1f98c9f677038a545a78a726ca9",
+        "rev": "3e0676531340fd3b19bae70260366c2a34e9ba3d",
         "type": "github"
       },
       "original": {
-        "owner": "schiffy91",
+        "owner": "btr-apps",
         "repo": "btrc",
         "type": "github"
       }
